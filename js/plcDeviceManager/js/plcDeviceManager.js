@@ -1,7 +1,7 @@
-const ClassSensor   = require('plcSensor');
-const ClassActuator = require('plcActuator');
+const ClassSensor   = require('plcSensor.min.js');
+const ClassActuator = require('plcActuator.min.js');
 
-const POLLING_FREQ = 5;
+let POLLING_FREQ = 1;
 /**
  * @typedef ClassMsg
  * @property {[string|number]} arg
@@ -14,19 +14,21 @@ const POLLING_FREQ = 5;
  * инициализации, адресации команд, сбора данных 
  */
 class ClassDeviceManager {
-    constructor() {
+    constructor(_opts) {
         if (this.Instance) {
             return this.Instance;
         } else {
             ClassDeviceManager.prototype.Instance = this;
         }
+        if (_opts && typeof _opts.pollFreq == 'number') POLLING_FREQ = _opts.pollFreq;
 
         this._Devices = [];
         // this._RegisteredBuses = {};
         // запуск циклического опроса
         Object.on('dm-sub-sensorall', (_msg) => {
             // let freq = _msg.arg[0];
-            this.OnSubSensall();
+            H.Logger.Service.Log({ service: 'DM', level: 'I',  msg: `dm-sub-sensorall` });
+            this.OnSubSensorall(_msg);
             if (!this._Interval) this.StartPolling(POLLING_FREQ);
         });
         // его остановка
@@ -108,10 +110,10 @@ class ClassDeviceManager {
         let value = { sensor: [], actuator: [] };
         
         this.ActuatorChannels.forEach(_ch => {
-            value.sensor.push(`${_ch.Device._Article}-${ch.ID}`);
+            value.sensor.push(`${_ch.Device._Article}-${_ch.ID}`);
         });
         this.SensorChannels.forEach(_ch => {
-            value.actuator.push(`${_ch.Device._Article}-${ch.ID}`);
+            value.actuator.push(`${_ch.Device._Article}-${_ch.ID}`);
         });
         return value;
     }
@@ -130,13 +132,13 @@ class ClassDeviceManager {
                 for (let option of Object.keys(opts)) {
                     if (option !== 'bitrate') opts[option] = this.GetPinByStr(opts[option]);
                 }
-                let busObj;
-                if (busName.startsWith('I2C')) busObj = H.I2Cbus.Service.AddBus(opts);
-                if (busName.startsWith('SPI')) busObj = H.SPIbus.Service.AddBus(opts);
-                if (busName.startsWith('UART')) busObj = H.UARTbus.Service.AddBus(opts);
+                opts.name = busName;
+                if (busName.startsWith('I2C')) H.I2Cbus.Service.AddBus(opts);
+                if (busName.startsWith('SPI')) H.SPIbus.Service.AddBus(opts);
+                if (busName.startsWith('UART')) H.UARTbus.Service.AddBus(opts);
 
             } catch (e) {
-                H.Logger.Log({ service: 'dm', level: 'E',  msg: `Failed to init bus ${busname}` });
+                H.Logger.Service.Log({ service: 'DM', level: 'E',  msg: `Failed to init bus ${busName}: ${e}` });
             }
         }
     }  
@@ -208,6 +210,7 @@ class ClassDeviceManager {
             // console.log('DEBUG>>iteration is done');
 
         }, 1 / freq * 1000);
+        H.Logger.Service.Log({ msg: `Polling started with frequency ${freq}`, service: 'DM', level: 'I' });
         return true;
 
     }
@@ -233,7 +236,7 @@ class ClassDeviceManager {
         this.SendWS(msg);
     }
 
-    OnSubSensall(_msg) {
+    OnSubSensorall(_msg) {
         let source = _msg.metadata ? _msg.metadata.source ? _msg.metadata.source : undefined : undefined;
         if (!source) return;
         let msg = {
@@ -317,30 +320,30 @@ class ClassDeviceManager {
      * @returns {Object} Объект датчика
      */
     CreateDevice(id, opts) {
-        opts = opts || { moduleNum: 0 };
+        // opts = opts || { moduleNum: 0 };
         if (typeof id !== 'string') {
-            console.log(`ERROR>> id argument must to be a string`);
+            // console.log(`ERROR>> id argument must to be a string`);
             return undefined;
         }
 
         let dev = this.Devices.find(d => d.ID === id);
         if (dev) return dev._Channels;
 
-        let sensorConfig = Process.GetDeviceConfig(id);
+        let sensorConfig = opts || Process.GetDeviceConfig(id);
 
         if (!sensorConfig) {
-            console.log(`ERROR>> Failed to get ${id} config"`);
+            H.Logger.Service.Log({ service: 'DM', level: 'E', msg: `Failed to get ${id} config` });
             return undefined;
         }
-
-        // let module = Process.ImportDeviceModule(sensorConfig.name, opts.moduleNum);
-        let module = require(sensorConfig.modules[opts.moduleNum]);
-        if (opts.key) module = module[key];
-        if (!module) {
-            console.log(`ERROR>> Cannot load ${sensorConfig.module}"`);
+        let module;
+        try {
+            module = require(sensorConfig.modules[0]);
+        } catch (e) {
+            H.Logger.Service.Log({ service: 'DM', level: 'E', 
+                msg: `Cannot load ${sensorConfig.modules[0]}` });
             return undefined;
         }
-
+        
         if (sensorConfig.bus) sensorConfig.bus = this.GetBusByID(sensorConfig.bus);
         
         sensorConfig.pins = sensorConfig.pins || [];
@@ -348,13 +351,16 @@ class ClassDeviceManager {
         sensorConfig.id = id;
 
         if (!this.ArePinsAvailable(sensorConfig.pins)) {
-            console.log(`ERROR>> Pins [${opts.pins.join(', ')}] are already used`);
+            H.Logger.Service.Log({ service: 'DM', level: 'E', msg: `Pins [${opts.pins.join(', ')}] are already used` });
             return undefined;
         }
-
-        let device = new module(sensorConfig, sensorConfig);
-        this.AddDevice(device);
-        return device._Channels;
+        try {
+            let device = new module(sensorConfig, sensorConfig);
+            this.AddDevice(device);
+            return device._Channels.filter(_ch => Boolean(_ch));
+        } catch (e) {
+            H.Logger.Service.Log({ service: 'DM', level: 'E', msg: `Error creating ${id}: ${e}` });
+        }
     }
     /**
      * @method

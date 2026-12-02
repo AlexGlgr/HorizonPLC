@@ -3,7 +3,7 @@
 # ModuleRouteREPL
 <div style = "color: #555">
     <p align="center">
-    <img src="./res/logo.png" width="400" title="hover text">
+    <img src="./logo.png" width="400" title="hover text">
     </p>
 </div>
 
@@ -15,143 +15,116 @@
 ## Описание
 <div style = "color: #555">
 
-Модуль RouteREPL предназначен для контроля над средствами REPL (интерактивной консоли) в Espruino WEB IDE (далее - EWI): перехвата, форматирования, фильтрации и пересылки входящих и исходящих сообщений. 
-Модуль является частью фреймворка EcoLight и используется для замены EWI на внешний терминал, реализованный на NODE-RED, что позволяет сделать платформу действительно автономной, обеспечив многофункциональную коммуникацию между ней и NODE-RED сервером. 
+Служба **RouteREPL** является частью фреймворка **Horizon Automation** и предназначена для контроля над средствами REPL (интерактивной консоли): перехвата и маршрутизации входящих и исходящих сообщений. 
 
-Работает в качестве службы, на которую пользователю со стороны сервера необходимо подписаться для запуска процесса получения сообщений. Таким образом RouteREPL реализует паттерн Observer. Количество подписчиков ограничено лишь возможностями сервера, но по-умолчанию все подписчики назначаются SLAVE-устройствами, и **RouteREPL** отбрасывает сообщения от них. Для начала двунаправленного обмена необходимо назначить одного из подписчиков MASTER-устройством. MASTER-а можно сменить в любой момент.
-Перехват и рассылка выполняется по событийной модели. Список событий приведен [ниже](./README.md/#события).
+Служба позволяет подключиться к PLC с удалённого терминала, работающего через подключение по TCP, или COM-порту. 
+
+Возможность нескольких одновременных подключений не предусматривается. 
 </div>
 
 <div align="center">
-    <img src="./res/repl-architecture.png">
+    <img src="./1.drawio.png">
 </div>
 
-### Конструктор
+### Конфигурация
 <div style = "color: #555">
 
-Объект создается как глобальная переменная:
-```js
-let ClassRouteREPL = require("ModuleRouteREPL.min.js");
-let RouteREPL = new ClassRouteREPL();
+Служба указывается в конфигурационном файле **services.json**
+
+*AdvancedOptions* позволяет задать конфигурацию **TCP-сервера** и/или **UART**-шины, используемых для коммуникации.
+Значение tcp-порта по умолчанию: *23*. 
+
+```json
+"Repl" : {
+    "Status" : "stopped",
+    "ErrorMsg" : "",
+    "Importance" : "Primary",
+    "InitOrder" : 5,
+    "AdvancedOptions" : {
+        "port": 23,
+        "bus": {
+            "index": "Serial4",
+            "baudrate": 115200
+        }
+    },
+    "Dependency" : ["plcRouteREPL.min.js"],
+    "Description" : ""
+}
 ```
 </div>
 
 ### Поля
 <div style = "color: #555">
 
-- <mark style="background-color: lightblue">_InBuffer</mark> - буффер-строка, через которую посимвольно проходит консольный ввод;
-- <mark style="background-color: lightblue">_DefConsole</mark> - ссылка на инстанциированный объект UART шины, которая используется для текстового ввода и вывода;
-- <mark style="background-color: lightblue">_IncrVal</mark> - инкремент, который используется для нумерации вых.сообщений;
-- <mark style="background-color: lightblue">_MasterID</mark> - строка, в которой хранится ID мастер-устройства;     
-- <mark style="background-color: lightblue">_IsOn</mark> - булевый флаг, который взводится при запуске RouteREPL (при появлении первого подписчика).     
-</div>
+- <mark style="background-color: lightblue">_DefConsole</mark> - ссылка на инициализированный объект класса Serial, который используется для текстового ввода и вывода по умолчанию;
+- <mark style="background-color: lightblue">_IsOn</mark> - булевый флаг, который взводится при запуске TCP-сервера;     
+- <mark style="background-color: lightblue">_ReconnectTry</mark> - кол-во  попыток обратно "поднять" сервер;     
+- <mark style="background-color: lightblue">_Port</mark> - выбранный порт; 
+- <mark style="background-color: lightblue">_Server</mark> - ссылка на сервер; 
+- <mark style="background-color: lightblue">_Socket</mark> - активное подключение.     
 
-### События
-<div style = "color: #555">
-
-События, которые перехватывает **RouteREPL**:
-- <mark style="background-color: lightblue">'repl-sub'</mark> - появление нового подписчика. Обработчик запускает работу RouteREPL, вызовом метода *RouteOn()*;
-- <mark style="background-color: lightblue">'repl-write'</mark> - пришли команды на REPL. Обработчик отпраляет команды на исполнение если они пришли от мастер-устройства; 
-- <mark style="background-color: lightblue">'repl-cm'</mark> - смена мастера. Обработчик обновляет значение поля *_MasterID*; 
-- <mark style="background-color: lightblue">LoopbackB.on('data')</mark> - перехват и обработка данных, поступающих с REPL (Замечание! Имеется ввиду REPL как часть EWI но не модуль RouteREPL);
-- <mark style="background-color: lightblue">[_DefConsole].on('data')</mark> - перехват и обработка данных, поступающих с консоли. Является событием шины, которая сохраняется в поле *_DefConsole*.
-
-События, которые инициирует **RouteREPL**:
-- <mark style="background-color: lightblue">'repl-read'</mark> - вывод данных в консоль.
 </div>
 
 ### Методы
 <div style = "color: #555">
+— <mark style="background-color: lightblue">get ConsoleType()</mark> — определяет и возвращает текущий тип подключения консоли: USB, UART, TCP, null или пустую строку в случае некорректного состояния. Используется для анализа текущего режима консольного ввода/вывода;
+— <mark style="background-color: lightblue">RouteOn()</mark> — запускает маршрутизацию консоли: инициализирует TCP-сервер, мониторинг UART-шины и состояние подключения USB. Подписывается на событие смены консоли EVENT_CH_CONSOLE и переключает консольный ввод-вывод в зависимости от источника;
+— <mark style="background-color: lightblue">RouteOff()</mark> — отключает активные подключения и возвращает поведение консоли к исходному состоянию.
+— <mark style="background-color: lightblue">ListenTCP()</mark> — запускает TCP-сервер, ожидающий подключения клиента. При подключении завершает предыдущее соединение (если такое было) и вызывает перехват консоли;
+— <mark style="background-color: lightblue">ListenUART()</mark> — запускает мониторинг UART-шины. Если получено сообщение, заканчивающееся \r\n, и текущая консоль — не UART, происходит переключение консоли на UART. При повторных сообщениях с таймаутом — консоль освобождается (устанавливается null);
+— <mark style="background-color: lightblue">ListenUSB()</mark> — запускает периодическую проверку состояния USB-подключения. При подключении — переключает консоль на USB; при отключении и отсутствии другого активного подключения — освобождает консоль (устанавливает null);
+— <mark style="background-color: lightblue">SetConsole(_source, _cb)</mark> — переназначает системную консоль на указанный источник. Если источник — сокет, устанавливает двунаправленную связь через LoopbackA и LoopbackB. В остальных случаях напрямую устанавливает консоль через E.setConsole;
+<mark style="background-color: lightblue">UploadFile(_fileName, _fileSize)</mark>
+— предназначен для получения и сохранения файла из консольного соединения в хранилище устройстваж
+<mark style="background-color: lightblue">GetFileList()</mark>
+— возвращает перечень файлов, доступных в памяти устройстваж
+<mark style="background-color: lightblue">SendFileList()</mark>
+— отправляет список файлов через установленное сетевое соединениеж
+<mark style="background-color: lightblue">SendFiles(_args)</mark>
+— выполняет последовательную передачу одного или нескольких файлов по сети.
 
-- <mark style="background-color: lightblue">InitEvents()</mark> - включает обработку событий "repl-cm", "repl-write";
-- <mark style="background-color: lightblue">LoopbackBHandler(data)</mark> - метод-обработчик события, вызываемого по поступлению данных из REPL на LoopbackB;
-- <mark style="background-color: lightblue">DefConsoleHandler(data)</mark> - метод-обработчик события, вызываемого по поступлению данных со стандартной консоли;
-- <mark style="background-color: lightblue">RouteOn()</mark> - инициирует перехват консоли, инициализацию некоторых обработчиков событий;
-- <mark style="background-color: lightblue">Receive(command)</mark> - отправка команды на непосредственно выполнение;
-- <mark style="background-color: lightblue">ChangeMaster(id)</mark> - метод, который обновляет поле *_MasterID* и создает оповещение об этом;
-- <mark style="background-color: lightblue">SetOff()</mark> - возвращает работу консоли в состояние по умолчанию (как при самом запуске EWI). Предусмотрен сугубо для отладки; 
-- <mark style="background-color: lightblue">ToMsgPattern(str, id)</mark> - форматирует выходное сообщение.
 </div>
 
-### Приницип перехвата консоли
+### Принцип перехвата консоли
 <div style = "color: #555">
 
 Для реализации функционала *RouteREPL* необходимо перехватить поток передачи данных и провести его через обработчики модуля.
 
-```js
-//сохранение ссылки на UART-шину, на которой по умолчанию установлена консоль 
-let defConsole = eval(E.getConsole());
+Модуль RouteREPL работает следующим образом:
 
-///установка консоли на виртуальную шину
-E.setConsole(LoopbackA);
-
-LoopbackB.on('data', data => {
-    ///обработка всех сообщений, которые выводятся на консоль
-});
-
-defConsole.on('data', data => {
-    //обработка данных, которые вводятся через EWI
-});
-```
-Тогда диаграмма взаимодействия компонентов будет выглядеть так:
-<div align='center'>
-    <img src='./res/console_interceped-2.png' alt='Image not found'>
-</div>
+1. Запускается TCP-сервер (по умолчанию на порту 23);
+2. При подключении клиента предыдущий (если был) отключается, чтобы сохранить единственный активный канал;
+3. Производится перехват консоли с направлением потока данных между консолью и выбранным интерфейсом;
+4. Подключение к UART-шине отслеживается: при поступлении определённого управляющего сигнала производится переключение консоли на UART или её сброс в случае бездействия;
+5. Состояние USB проверяется периодически — при подключении USB консоль автоматически перенаправляется на него, при отключении — освобождается, если нет других активных интерфейсов.
 
 </div>
 
 ### Примеры
 <div style = "color: #555">
-
-Запуск системы для обмена между консолью и Websocket сервером
 ```js
-//импорт модулей
-const ClassRouteREPL = require('ModuleRouteREPL.min.js');
-const ClassWifi    = require('ModuleWifi.min.js');
-const ClassUARTbus = require('ModuleBaseUARTbus.min.js');
-const ClassWSS     = require('ModuleWebSocketServer.min.js');
-const ProxyWS      = require('ModuleProxyWS.min.js');
-
-let wifi;
-let server;
-let repl;
-
-try {
-    // настройка шины
-    let UARTbus = new ClassUARTbus();
-    let bus = UARTbus.AddBus({rx: A0, tx: B2, baudrate: 115200}).IDbus;
-    
-    //создание объекта wifi
-    wifi = new ClassWifi(bus);
-    //объект RouteREPL
-    repl = new ClassRouteREPL();
-
-    setTimeout( () => {
-        //запуск сервера
-        server = new ClassWSS();
-    }, 7000);
-
-} catch(e) {
-    console.log('Error!' + e);
-}
+H.Repl.Service.RouteOn();
 ```
-Далее необходимо отправить с сервера команды:
-```js
-//подписка на службу REPL. После корректной отправки этой команды на сервер начнут приходить логи с консоли 
-ws.send(`{"MetaData": {"ID": "nikita","Command": [{ "com": "repl-sub", "arg": [] }],},"CRC": 1592949337}`);
-//смена мастер-устройства. После корректной отправки этой команды можно отправлять с сервера команды службе REPL
-ws.send(`{"MetaData": {"ID": "nikita","Command": [{"com": "repl-cm","arg": []}]},"CRC":225499666}`);
+Подключение к PLC с помощью утилиты PuTTY.
 
-//пример отправки команды в систему
-ws.send('{"MetaData":{"ID":"nikita","Command":[{"com":"repl-write","arg":["console.log(`5454`)"]}],"CRC":1231993470}}');
-```
+В зависимости от выбранной утилиты подключение может отличаться. Например, в XShell необходимо выбирать протокол не **RAW**, а Telnet. 
+При работе с Telnet через командную строку может наблюдаться дублирование вх. символов.
+
+<div align="center">
+    <img src="./ex1_putty.png">
+</div>
+Видно что при запуске системы логи выводятся в стандартную консоль, а после перехвата на блокируется. 
+<div align="center">
+    <img src="./ex1_putty2.png">
+</div>
+
 </div>
 
 ### Зависимости
 <div style = "color: #555">
 
-- <mark style="background-color: lightblue">[ModuleAppError](https://github.com/Konkery/ModuleAppError)</mark>
-- <mark style="background-color: lightblue">[ModuleProxyWS](https://github.com/Konkery/ModuleProxyWS)</mark>
+- <mark style="background-color: lightblue">[plcAppError](../../plcAppError/res/README.md)</mark>
+
 </div>
 
 </div>
