@@ -155,21 +155,22 @@ class ClassMQTTOld {
                 this.emit('connect');
             } else {
                 var mqttError = "Connection refused, ";
-                this.connected = false;
                 if (returnCode > 0 && returnCode < 6) {
+                    this.connected = false;
                     mqttError += RETURN_CODES[returnCode];
+                    this.emit('error', mqttError);
                 } else {
                     mqttError += "unknown return code: " + returnCode + ".";
                 }
-                this.emit('error', mqttError);
+                H.Logger.Service.Log({ service: 'MQTT', level: 'I', msg: `Unsupported packet ${stringToHexArray(data)}` });
             }
         } else {
-            this.emit('error', "MQTT unsupported packet type: " + type);
+            // this.emit('error', "MQTT unsupported packet type: " + type);
+            H.Logger.Service.Log({ service: 'MQTT', level: 'I', msg: `Unsupported packet ${stringToHexArray(data)}` });
             //console.log("[MQTT]" + data.split("").map(function (c) { return c.charCodeAt(0); }));
         }
     }
     onConnect(client) {
-        this.client = client;
         // write connection message
         client.write(this.mqttConnect(this.client_id));
         // handle connection timeout if too slow
@@ -232,7 +233,7 @@ class ClassMQTTOld {
         }
       */
     publish(topic, message, opts) {
-        if (!this.client) return;
+        if (!this.client || !this.client.conn) return;
         opts = opts || {};
         try {
             this.client.write(mqttPublish(topic, message.toString(), opts.qos || C.DEF_QOS, (opts.retain ? 1 : 0) | (opts.dup ? 8 : 0)));
